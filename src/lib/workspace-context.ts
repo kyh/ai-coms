@@ -62,6 +62,8 @@ const openThreadContextSchema = z.object({
 });
 
 export const workspaceContextSchema = z.object({
+  draft: z.string().optional(),
+  mentionedConversations: z.array(activeConversationSchema).optional(),
   activeConversation: activeConversationSchema.optional(),
   conversations: z.array(conversationDigestSchema),
   me: z.object({ id: z.string(), name: z.string(), status: z.string() }),
@@ -121,6 +123,7 @@ const toContextMessage = (
 };
 
 interface WorkspaceContextInput {
+  prompt?: string;
   users: User[];
   conversations: Conversation[];
   messages: Message[];
@@ -137,9 +140,10 @@ export const buildWorkspaceContext = ({
   status,
   selectedConversationId,
   openThreadId,
+  prompt = "",
 }: WorkspaceContextInput): WorkspaceContext => {
   const me = users.find((user) => user.id === ME);
-  const active = conversations.find((conversation) => conversation.id === selectedConversationId);
+  const selected = conversations.find((conversation) => conversation.id === selectedConversationId);
   const openThreadParent = messages.find((message) => message.id === openThreadId);
 
   const context: WorkspaceContext = {
@@ -168,7 +172,7 @@ export const buildWorkspaceContext = ({
       })),
   };
 
-  if (active !== undefined) {
+  const describe = (active: Conversation): ActiveConversation => {
     const activeConversation: ActiveConversation = {
       id: active.id,
       kind: active.kind,
@@ -181,7 +185,32 @@ export const buildWorkspaceContext = ({
     if (active.kind === "channel") {
       activeConversation.purpose = active.purpose;
     }
-    context.activeConversation = activeConversation;
+    return activeConversation;
+  };
+  if (selected) {
+    context.activeConversation = describe(selected);
+  }
+  // Include other channels only on explicit #channel or @Full Name mentions.
+  const mentions = prompt.toLowerCase();
+  const mentioned = conversations.flatMap((conversation) => {
+    if (conversation.id === selectedConversationId) {
+      return [];
+    }
+    const name =
+      (conversation.kind === "channel" ? "#" : "@") +
+      conversationTitle(conversation, users).toLowerCase();
+    const start = mentions.indexOf(name);
+    if (start === -1 || (start > 0 && !/\s/u.test(mentions[start - 1]))) {
+      return [];
+    }
+    const next = mentions[start + name.length];
+    if (next && !/[\s.,?!]/u.test(next)) {
+      return [];
+    }
+    return [describe(conversation)];
+  });
+  if (mentioned.length) {
+    context.mentionedConversations = mentioned;
   }
 
   if (openThreadParent !== undefined) {

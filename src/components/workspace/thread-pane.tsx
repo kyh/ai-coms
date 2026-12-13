@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { conversationTitle, threadReplies } from "@/lib/workspace";
+import { composerKey } from "@/lib/workspace-action";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { MessageComposer } from "./message-composer";
 import { MessageList } from "./message-list";
@@ -16,9 +17,15 @@ import { MessageList } from "./message-list";
  * column: at most one of the two is useful at a time, and overlaying keeps the
  * assistant mounted so its transcript survives opening a thread.
  *
- * Callers key this on the open thread id so the reply draft resets per thread.
+ * Each thread has its own draft, shared between manual and assistant editing.
  */
-export const ThreadPane = () => {
+export const ThreadPane = ({
+  mount,
+  onAskAssistant,
+}: {
+  mount: (element: HTMLDivElement | null) => void;
+  onAskAssistant: (prompt: string) => void;
+}) => {
   const users = useWorkspaceStore((state) => state.users);
   const conversations = useWorkspaceStore((state) => state.conversations);
   const messages = useWorkspaceStore((state) => state.messages);
@@ -26,8 +33,10 @@ export const ThreadPane = () => {
   const closeThread = useWorkspaceStore((state) => state.closeThread);
   const sendThreadReply = useWorkspaceStore((state) => state.sendThreadReply);
 
-  const [reply, setReply] = React.useState("");
   const parent = messages.find((message) => message.id === openThreadId);
+  const key = parent ? composerKey(parent.conversationId, parent.id) : "";
+  const reply = useWorkspaceStore((state) => state.drafts[key] ?? "");
+  const setDraft = useWorkspaceStore((state) => state.setDraft);
 
   // A thread whose parent vanished (reset, corrupt storage) closes itself.
   React.useEffect(() => {
@@ -63,6 +72,7 @@ export const ThreadPane = () => {
           <XIcon />
         </Button>
       </header>
+      <div ref={mount} />
 
       <ScrollArea className="min-h-0 flex-1">
         <MessageList
@@ -83,11 +93,11 @@ export const ThreadPane = () => {
       </ScrollArea>
 
       <MessageComposer
+        onAskAssistant={onAskAssistant}
         value={reply}
-        onChange={setReply}
+        onChange={(value) => setDraft(key, value)}
         onSend={() => {
           sendThreadReply(parent.id, reply);
-          setReply("");
         }}
         placeholder="Reply in thread…"
         rows={2}

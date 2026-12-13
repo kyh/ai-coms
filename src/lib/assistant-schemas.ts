@@ -12,7 +12,13 @@ import { z } from "zod";
 // -----------------------------------------------------------------------------
 
 export const draftMessageInputSchema = z.object({
-  body: z.string().describe("The message body only — no channel prefix, no author name"),
+  parentId: z.string().min(1).optional().describe("Root message id for a reply draft"),
+  body: z
+    .string()
+    .trim()
+    .min(1)
+    .max(10_000)
+    .describe("The message body only — no channel prefix, no author name"),
   conversationId: z.string().describe("Exact conversation id from the workspace context"),
 });
 
@@ -22,7 +28,8 @@ export const createChannelInputSchema = z.object({
 });
 
 export const addReactionInputSchema = z.object({
-  emoji: z.string().describe("A single emoji character, e.g. ✅ or 🎉"),
+  remove: z.boolean().optional().describe("True to remove my reaction. Otherwise add it."),
+  emoji: z.string().trim().min(1).max(32).describe("A single emoji character, e.g. ✅ or 🎉"),
   messageId: z.string().describe("Exact message id from the workspace context"),
 });
 

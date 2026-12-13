@@ -4,11 +4,15 @@ AI-native team chat — a Slack-style workspace you keep up with by talking to i
 
 ![AI Coms](public/og.jpg)
 
+## Try it in the workspace
+
+Use **Next steps** in a conversation, **Polish draft** in the composer workflow, or open a thread for **Recap** and **Draft reply**. Review a proposed send before choosing **Send** or **Discard**. A request includes recent messages from the active conversation, any open thread, its draft, and explicitly mentioned conversations. Use `#engineering` or `@Full Name` to include recent history from another conversation. AI requests use the configured model provider. Sending adds messages only to the local demo workspace.
+
 ## Features
 
 - **Slack-style workspace** — channels and DMs with unread badges, presence dots, message grouping by author, emoji reactions, and threads in a side pane
 - **AI assistant dock** (`⌘K`) — "Catch me up on #engineering", "Summarize this thread", "Draft a reply to Priya", "What did I miss while away?" — the agent mutates the workspace through typed eve tools; results stream into the UI live
-- **Drafts, not sends** — AI-written messages land in the composer for review; nothing is posted on your behalf
+- **Review before sending** — edit drafts in the composer or approve a proposed message or thread reply
 - **Manual controls** — send, reply in thread, react, create channels, mark read — everything the AI does, you can do by hand
 - **Local-first** — a hand-authored workspace (8 people, 5 channels, 3 DMs, ~45 messages, mid-stream unreads) seeded into localStorage and zod-validated; reset anytime from the sidebar
 - **Bring your own key** — visitors add their own [Vercel AI Gateway key](https://vercel.com/docs/ai-gateway) (stored in the browser) and the agent runs on it per session
@@ -47,7 +51,7 @@ src/components/chat/       # chat panel (useEveAgent bridge), api key dialog
 src/components/workspace/  # shell, sidebar, conversation view, message list, thread pane
 ```
 
-The streaming contract: the client sends a compact workspace digest (plus the active conversation's recent messages and any open thread) as eve `clientContext` on every turn (`send({ message, clientContext })`); each tool returns a structured payload the chat panel receives as an `action.result` stream event, zod-parses against `assistant-schemas.ts`, and applies to the zustand store — so AI drafts, reactions, and new channels appear in the workspace in real time. Summaries need no tool: the per-turn context already carries the messages, so the model answers in prose.
+Each turn includes the current workspace in `clientContext`. Eve 1.x sends `call.requested` and `call.settled` separately. The adapter in `src/lib/tool-stream.ts` matches them by call ID. The client validates completed outputs with Zod before updating app state. The new workspace commands (`conversation_action`) share schemas in `src/lib/workspace-action.ts`.
 
 ## Notes
 
