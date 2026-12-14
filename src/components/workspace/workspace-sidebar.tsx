@@ -16,7 +16,7 @@ import { UserAvatar } from "./user-avatar";
 
 const conversationRowTone = (active: boolean, bold: boolean): string => {
   if (active) {
-    return "bg-muted font-medium text-foreground";
+    return "bg-agent-soft font-medium text-agent";
   }
   if (bold) {
     return "font-semibold text-foreground hover:bg-muted/50";

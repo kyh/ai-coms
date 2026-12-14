@@ -115,7 +115,7 @@ const ThreadAffordance = ({ message }: { message: Message }) => {
     return (
       <button
         type="button"
-        className="mt-1 inline-flex items-center gap-1 rounded text-xs text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 hover:text-[var(--agent-ink)]"
+        className="mt-1 inline-flex items-center gap-1 rounded text-xs text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 hover:text-agent"
         onClick={() => openThread(message.id)}
       >
         <MessageSquareIcon className="size-3" />

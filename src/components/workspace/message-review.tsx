@@ -32,16 +32,16 @@ const MessageReview = ({ review, count }: { review: Review; count: number }) => 
   return (
     <section
       aria-label="Review pending action"
-      className="mx-3 mb-2 max-h-[36dvh] overflow-y-auto rounded-2xl border border-[var(--agent-ink)]/25 bg-background p-3 shadow-sm"
+      className="mx-3 mb-2 max-h-[36dvh] overflow-y-auto rounded-2xl border border-agent/25 bg-background p-3 shadow-sm"
     >
-      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--agent-ink)]">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-agent">
         <SparklesIcon className="size-3.5 shrink-0" />
         <span className="truncate">
           {destination?.kind === "channel" ? "#" : ""}
           {destination ? conversationTitle(destination, users) : "Unknown recipient"}
           {parent ? " · Thread reply" : ""}
         </span>
-        <span className="ml-auto shrink-0 rounded-md bg-[var(--agent-ink)]/10 px-2 py-1">
+        <span className="ml-auto shrink-0 rounded-md bg-agent/10 px-2 py-1">
           {count > 1 ? `${count} pending` : "Review"}
         </span>
       </div>

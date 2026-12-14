@@ -62,7 +62,7 @@ export const MessageComposer = ({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="text-[var(--agent-ink)] hover:bg-[var(--agent-ink)]/10 hover:text-[var(--agent-ink)]"
+                className="text-agent hover:bg-agent/10 hover:text-agent"
                 onClick={() =>
                   onAskAssistant(
                     value.trim()
