@@ -12,7 +12,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { rootMessages } from "@/lib/workspace";
+import { conversationTitle, rootMessages } from "@/lib/workspace";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { MessageComposer } from "./message-composer";
 import { MessageList } from "./message-list";
@@ -24,6 +24,7 @@ interface ConversationViewProps {
 }
 
 export const ConversationView = ({ onAskAssistant }: ConversationViewProps) => {
+  const openThreadId = useWorkspaceStore((state) => state.openThreadId);
   const users = useWorkspaceStore((state) => state.users);
   const conversations = useWorkspaceStore((state) => state.conversations);
   const messages = useWorkspaceStore((state) => state.messages);
@@ -65,7 +66,7 @@ export const ConversationView = ({ onAskAssistant }: ConversationViewProps) => {
 
   const partner =
     conversation.kind === "dm" ? users.find((user) => user.id === conversation.userId) : undefined;
-  const title = conversation.kind === "channel" ? conversation.name : (partner?.name ?? "Unknown");
+  const title = conversationTitle(conversation, users);
   /** Label tracks the prompt: a channel gets caught up on, a DM gets summarized. */
   const summarizeLabel = conversation.kind === "channel" ? "Catch me up" : "Summarize";
   const summarizePrompt =
@@ -116,7 +117,7 @@ export const ConversationView = ({ onAskAssistant }: ConversationViewProps) => {
         placeholder={
           conversation.kind === "channel" ? `Message #${conversation.name}` : `Message ${title}`
         }
-        hint="AI drafts land here — review before sending"
+        onAskAssistant={openThreadId === null ? onAskAssistant : undefined}
       />
     </div>
   );

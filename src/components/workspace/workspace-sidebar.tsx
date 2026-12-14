@@ -16,7 +16,7 @@ import { UserAvatar } from "./user-avatar";
 
 const conversationRowTone = (active: boolean, bold: boolean): string => {
   if (active) {
-    return "bg-muted font-medium text-foreground";
+    return "bg-agent-soft font-medium text-agent";
   }
   if (bold) {
     return "font-semibold text-foreground hover:bg-muted/50";
@@ -85,7 +85,7 @@ export const WorkspaceSidebar = ({ onNavigate }: WorkspaceSidebarProps) => {
   const status = useWorkspaceStore((state) => state.status);
   const selectedConversationId = useWorkspaceStore((state) => state.selectedConversationId);
   const selectConversation = useWorkspaceStore((state) => state.selectConversation);
-  const resetWorkspace = useWorkspaceStore((state) => state.resetWorkspace);
+  const requestReset = useWorkspaceStore((state) => state.requestReset);
 
   const [createOpen, setCreateOpen] = React.useState(false);
 
@@ -152,7 +152,10 @@ export const WorkspaceSidebar = ({ onNavigate }: WorkspaceSidebarProps) => {
           variant="ghost"
           size="sm"
           className="w-full justify-start text-muted-foreground"
-          onClick={resetWorkspace}
+          onClick={() => {
+            onNavigate?.();
+            requestReset(true);
+          }}
         >
           <RotateCcwIcon />
           Reset demo data

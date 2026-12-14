@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import type { MessageStreamEvent } from "eve/client";
+import { createPortal } from "react-dom";
+import { useTheme } from "next-themes";
 import type { EveMessage, EveMessagePart } from "eve/react";
 import { useEveAgent } from "eve/react";
 import {
@@ -20,6 +21,7 @@ import {
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { InlineActions } from "@/components/inline-actions";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
@@ -34,6 +36,10 @@ import {
   setStatusPayloadSchema,
 } from "@/lib/assistant-schemas";
 import { cn } from "cn";
+import { createToolStream } from "@/lib/tool-stream";
+import type { MessageStreamEvent } from "@/lib/tool-stream";
+import { ME } from "@/lib/workspace";
+import { actionSchema, composerKey } from "@/lib/workspace-action";
 import { buildWorkspaceContext } from "@/lib/workspace-context";
 import type { WorkspaceContext } from "@/lib/workspace-context";
 import { useWorkspaceStore } from "@/lib/workspace-store";
@@ -48,17 +54,10 @@ const EXAMPLE_PROMPTS = [
 
 const pluralize = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-const buildContext = (): WorkspaceContext => {
-  const { users, conversations, messages, status, selectedConversationId, openThreadId } =
-    useWorkspaceStore.getState();
-  return buildWorkspaceContext({
-    conversations,
-    messages,
-    openThreadId,
-    selectedConversationId,
-    status,
-    users,
-  });
+const buildContext = (prompt: string): WorkspaceContext => {
+  const state = useWorkspaceStore.getState();
+  const key = composerKey(state.selectedConversationId ?? "", state.openThreadId ?? undefined);
+  return { ...buildWorkspaceContext({ ...state, prompt }), draft: state.drafts[key] ?? "" };
 };
 
 /**
@@ -78,7 +77,7 @@ const resolveAuthHeaders = (): Readonly<Record<string, string>> => {
 // -----------------------------------------------------------------------------
 // Tool results -> store mutations
 //
-// eve streams every tool result as an `action.result` event whose
+// The stream adapter emits each tool result as an `action.result` event whose
 // `data.result` is `{ kind: "tool-result", toolName, output, isError? }`,
 // where `output` is the tool's full `execute` return value. The envelope is
 // narrowed on eve's own protocol types; each payload is zod-parsed against
@@ -96,14 +95,9 @@ const applyDraftMessage = (store: WorkspaceStore, result: ToolResult): void => {
   if (!payload.success) {
     return;
   }
-  const { conversationId, body } = payload.data;
-  if (!store.conversations.some((conversation) => conversation.id === conversationId)) {
-    toast.error("The assistant tried to draft into a conversation that no longer exists");
-    return;
+  if (!store.propose({ action: "draft", ...payload.data })) {
+    toast.error("That conversation or thread is no longer available.");
   }
-  store.setDraft(conversationId, body);
-  store.selectConversation(conversationId);
-  toast.success("Draft ready in the composer");
 };
 
 const applyCreateChannel = (store: WorkspaceStore, result: ToolResult): void => {
@@ -131,12 +125,18 @@ const applyAddReaction = (store: WorkspaceStore, result: ToolResult): void => {
     return;
   }
   const { messageId, emoji } = payload.data;
-  if (!store.messages.some((message) => message.id === messageId)) {
-    toast.error("The assistant tried to react to a message that no longer exists");
+  const message = store.messages.find((m) => m.id === messageId);
+  if (!message) {
+    toast.error("That message is no longer available.");
     return;
   }
-  store.toggleReaction(messageId, emoji);
-  toast.success(`Reacted with ${emoji}`);
+  const mine = message.reactions.some(
+    (reaction) => reaction.emoji === emoji && reaction.by.includes(ME),
+  );
+  if (mine === Boolean(payload.data.remove)) {
+    store.toggleReaction(messageId, emoji);
+    toast.success(mine ? `Removed ${emoji}` : `Reacted with ${emoji}`);
+  }
 };
 
 const applyMarkRead = (store: WorkspaceStore, result: ToolResult): void => {
@@ -163,7 +163,61 @@ const applySetStatus = (store: WorkspaceStore, result: ToolResult): void => {
   toast.success(`Status set to ${payload.data.emoji} ${payload.data.text}`);
 };
 
-const applyToolResult = (event: MessageStreamEvent): void => {
+const applyConversationAction = (
+  store: WorkspaceStore,
+  result: ToolResult,
+  setTheme: (value: string) => void,
+) => {
+  const parsed = actionSchema.safeParse(result.output);
+  if (!parsed.success) {
+    return;
+  }
+  const command = parsed.data;
+  switch (command.action) {
+    case "open": {
+      if (store.conversations.some((c) => c.id === command.conversationId)) {
+        store.selectConversation(command.conversationId);
+      }
+      return;
+    }
+    case "thread": {
+      const parent = store.messages.find((m) => m.id === command.parentId && !m.parentId);
+      if (parent) {
+        store.selectConversation(parent.conversationId);
+        store.openThread(parent.id);
+      }
+      return;
+    }
+    case "close_thread": {
+      store.closeThread();
+      return;
+    }
+    case "theme": {
+      setTheme(command.value);
+      return;
+    }
+    case "reset_workspace": {
+      store.requestReset(true);
+      return;
+    }
+    case "send":
+    case "clear_draft": {
+      if (!store.propose(command)) {
+        toast.error("That draft or destination is unavailable.");
+      }
+      break;
+    }
+    default: {
+      break;
+    }
+  }
+};
+
+const applyToolResult = (
+  event: MessageStreamEvent,
+  setTheme: (value: string) => void,
+  onClose: () => void,
+): void => {
   if (event.type !== "action.result") {
     return;
   }
@@ -174,12 +228,19 @@ const applyToolResult = (event: MessageStreamEvent): void => {
 
   const store = useWorkspaceStore.getState();
   switch (result.toolName) {
+    case "conversation_action": {
+      applyConversationAction(store, result, setTheme);
+      onClose();
+      return;
+    }
     case "draft_message": {
       applyDraftMessage(store, result);
+      onClose();
       break;
     }
     case "create_channel": {
       applyCreateChannel(store, result);
+      onClose();
       break;
     }
     case "add_reaction": {
@@ -209,11 +270,11 @@ const isAuthError = (error: Error): boolean =>
   /unauthorized|forbidden|authentication|api.?key|credential|401|403/iu.test(error.message);
 
 // -----------------------------------------------------------------------------
-// Message rendering — eve's default reducer projects `data.messages` in the
-// AI SDK UIMessage convention: text parts plus `dynamic-tool` parts.
+// Message rendering — eve's default reducer projects `agent.messages` in the
+// AI SDK UIMessage convention: text parts plus `tool` parts.
 // -----------------------------------------------------------------------------
 
-type DynamicToolPart = Extract<EveMessagePart, { type: "dynamic-tool" }>;
+type DynamicToolPart = Extract<EveMessagePart, { type: "tool" }>;
 
 /** Loose view of tool inputs, for the chip label only. */
 const toolInputPreviewSchema = z.object({
@@ -232,9 +293,14 @@ interface ToolPartDisplay {
 }
 
 const TOOL_DISPLAYS = {
+  conversation_action: {
+    active: "Preparing action…",
+    done: () => "Workspace action requested",
+    icon: SparklesIcon,
+  },
   add_reaction: {
     active: "Adding a reaction…",
-    done: (input) => `Reacted with ${input.emoji ?? "an emoji"}`,
+    done: (input) => `Reaction · ${input.emoji ?? "an emoji"}`,
     icon: SmilePlusIcon,
   },
   create_channel: {
@@ -244,7 +310,7 @@ const TOOL_DISPLAYS = {
   },
   draft_message: {
     active: "Drafting a message…",
-    done: () => "Draft placed in composer",
+    done: () => "Draft prepared for review",
     icon: PenLineIcon,
   },
   mark_read: {
@@ -266,18 +332,18 @@ const toolDisplay = (toolName: string): ToolPartDisplay | undefined =>
   isDisplayedTool(toolName) ? TOOL_DISPLAYS[toolName] : undefined;
 
 const ToolChip = ({ part }: { part: DynamicToolPart }) => {
-  const display = toolDisplay(part.toolName);
+  const display = toolDisplay(part.name);
   if (!display) {
     return null;
   }
 
   let label = display.active;
   let Icon = display.icon;
-  if (part.state === "output-available") {
+  if (part.state === "completed") {
     const input = toolInputPreviewSchema.safeParse(part.input);
     label = display.done(input.success ? input.data : {});
     Icon = CheckIcon;
-  } else if (part.state === "output-error" || part.state === "output-denied") {
+  } else if (part.state === "failed" || part.state === "rejected") {
     label = "Tool call failed";
     Icon = XIcon;
   }
@@ -311,7 +377,7 @@ const ChatMessage = ({ message }: { message: EveMessage }) => (
           </div>
         ) : null;
       }
-      if (part.type === "dynamic-tool") {
+      if (part.type === "tool") {
         return <ToolChip key={key} part={part} />;
       }
       return null;
@@ -325,16 +391,27 @@ export interface ChatPanelHandle {
 }
 
 interface ChatPanelProps {
+  surface: HTMLDivElement | null;
   ref?: React.Ref<ChatPanelHandle>;
   onClose: () => void;
 }
 
-export const ChatPanel = ({ ref, onClose }: ChatPanelProps) => {
+export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
+  const { setTheme } = useTheme();
+  const epoch = useWorkspaceStore((state) => state.epoch);
+  const [instruction, setInstruction] = React.useState("");
+  const [replyScope, setReplyScope] = React.useState<string | null>(null);
+  const scope = useWorkspaceStore((state) =>
+    composerKey(state.selectedConversationId ?? "", state.openThreadId ?? undefined),
+  );
+
+  const thread = useWorkspaceStore((state) => state.openThreadId);
   const [input, setInput] = React.useState("");
   const [showApiKeyDialog, setShowApiKeyDialog] = React.useState(false);
   const [apiKey, , removeApiKey] = useLocalStorage(GATEWAY_API_KEY_STORAGE_KEY, "");
   const bottomRef = React.useRef<HTMLDivElement>(null);
 
+  const stream = React.useMemo(() => createToolStream(), []);
   const agent = useEveAgent({
     headers: resolveAuthHeaders,
     onError: (error) => {
@@ -346,20 +423,24 @@ export const ChatPanel = ({ ref, onClose }: ChatPanelProps) => {
         toast.error(error.message || "Something went wrong");
       }
     },
-    onEvent: applyToolResult,
+    onEvent: (event) => {
+      if (epoch === useWorkspaceStore.getState().epoch) {
+        stream(event, (action) => applyToolResult(action, setTheme, onClose));
+      }
+    },
   });
-  const { data, status, error, send } = agent;
+  const { status, error, send } = agent;
 
-  const isLoading = status === "submitted" || status === "streaming";
-  const showKeyNotice = status === "error" && error !== undefined && isAuthError(error);
+  const isLoading = status !== "idle";
+  const showKeyNotice = error !== undefined && isAuthError(error);
 
   /** Idle with an empty transcript is the example-prompt state — nothing to pin to. */
   React.useEffect(() => {
-    if (data.messages.length === 0 && status === "ready") {
+    if (agent.messages.length === 0 && status === "idle") {
       return;
     }
     bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [data.messages, status]);
+  }, [agent.messages, status]);
 
   const needsKey = !apiKey && process.env.NODE_ENV !== "development";
 
@@ -367,20 +448,22 @@ export const ChatPanel = ({ ref, onClose }: ChatPanelProps) => {
     async (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || isLoading) {
-        return;
+        return false;
       }
       if (needsKey) {
         setShowApiKeyDialog(true);
-        return;
+        return false;
       }
-      setInput("");
+      setReplyScope(scope);
       try {
-        await send(trimmed, { clientContext: buildContext() });
+        await send(trimmed, { clientContext: buildContext(trimmed) });
+        setInput((current) => (current === text ? "" : current));
+        return true;
       } catch {
-        // Failures surface via status/error/onError.
+        return false;
       }
     },
-    [send, isLoading, needsKey],
+    [send, isLoading, needsKey, scope],
   );
 
   React.useImperativeHandle(ref, () => ({ send: sendPrompt }), [sendPrompt]);
@@ -399,11 +482,36 @@ export const ChatPanel = ({ ref, onClose }: ChatPanelProps) => {
 
   return (
     <aside className="flex h-full w-full flex-col bg-background">
+      {surface &&
+        createPortal(
+          <InlineActions
+            draft={instruction}
+            onDraftChange={setInstruction}
+            onCancel={() => agent.cancel()}
+            label={thread ? "Thread" : "Conversation"}
+            prompts={
+              thread
+                ? [
+                    ["Recap", "Summarize the open thread."],
+                    ["Next steps", "List decisions and open questions in this thread."],
+                  ]
+                : [
+                    ["Next steps", "List decisions, owners and unresolved questions here."],
+                    ["Open questions", "Which questions in this conversation still need answers?"],
+                  ]
+            }
+            placeholder={thread ? "Ask about this thread…" : "Ask about this conversation…"}
+            busy={isLoading}
+            last={scope === replyScope ? agent.messages.at(-1) : undefined}
+            onRun={sendPrompt}
+          />,
+          surface,
+        )}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <SparklesIcon className="size-4 text-muted-foreground" />
         <h2 className="text-sm font-medium">Assistant</h2>
         <div className="ml-auto flex items-center gap-1">
-          {data.messages.length > 0 && (
+          {agent.messages.length > 0 && (
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -411,7 +519,7 @@ export const ChatPanel = ({ ref, onClose }: ChatPanelProps) => {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="New conversation"
-                    onClick={() => agent.reset()}
+                    onClick={() => agent.newSession()}
                   />
                 }
               >
@@ -443,7 +551,7 @@ export const ChatPanel = ({ ref, onClose }: ChatPanelProps) => {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-3 p-3">
-          {data.messages.length === 0 ? (
+          {agent.messages.length === 0 ? (
             <div className="flex flex-col gap-3 pt-6">
               <p className="px-1 text-sm text-muted-foreground">
                 Keep up with your workspace by talking to it — catch up on channels, summarize
@@ -463,9 +571,9 @@ export const ChatPanel = ({ ref, onClose }: ChatPanelProps) => {
               </div>
             </div>
           ) : (
-            data.messages.map((message) => <ChatMessage key={message.id} message={message} />)
+            agent.messages.map((message) => <ChatMessage key={message.id} message={message} />)
           )}
-          {status === "submitted" && (
+          {status === "busy" && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Spinner className="size-3" />
               Thinking…

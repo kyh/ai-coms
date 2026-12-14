@@ -6,6 +6,14 @@ import { MenuIcon, SparklesIcon } from "lucide-react";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import type { ChatPanelHandle } from "@/components/chat/chat-panel";
 import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,11 +44,41 @@ const AppSkeleton = () => (
   </div>
 );
 
+const ResetReview = () => {
+  const open = useWorkspaceStore((state) => state.resetRequested);
+  const request = useWorkspaceStore((state) => state.requestReset);
+  const reset = useWorkspaceStore((state) => state.resetWorkspace);
+  return (
+    <Dialog open={open} onOpenChange={request}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Reset demo data?</DialogTitle>
+          <DialogDescription>
+            This replaces your channels, messages, drafts and status with the original demo and
+            clears the assistant session.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => request(false)}>
+            Cancel
+          </Button>
+          <Button variant="destructive" onClick={reset}>
+            Reset workspace
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 export const ComsApp = () => {
+  const epoch = useWorkspaceStore((state) => state.epoch);
   const hydrated = useWorkspaceStore((state) => state.hydrated);
   const openThreadId = useWorkspaceStore((state) => state.openThreadId);
 
-  const [chatOpen, setChatOpen] = React.useState(true);
+  const [chatOpen, setChatOpen] = React.useState(false);
+  const [threadSurface, setThreadSurface] = React.useState<HTMLDivElement | null>(null);
+  const [surface, setSurface] = React.useState<HTMLDivElement | null>(null);
   /** Below md the sidebar is a slide-over; picking a conversation dismisses it. */
   const [navOpen, setNavOpen] = React.useState(false);
   /**
@@ -53,16 +91,25 @@ export const ComsApp = () => {
     void useWorkspaceStore.persist.rehydrate();
   }, []);
 
+  const toggleAssistant = React.useCallback(() => {
+    const store = useWorkspaceStore.getState();
+    if (store.openThreadId) {
+      store.closeThread();
+      setChatOpen(true);
+      return;
+    }
+    setChatOpen((open) => !open);
+  }, []);
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "k" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        setChatOpen((open) => !open);
+        toggleAssistant();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [toggleAssistant]);
 
   /**
    * Below lg the rail covers the conversation; below md the slide-over covers
@@ -76,7 +123,6 @@ export const ComsApp = () => {
   const coversConversation = navOverlayOpen || (showRail && railIsOverlay);
 
   const askAssistant = (prompt: string) => {
-    setChatOpen(true);
     chatPanelRef.current?.send(prompt);
   };
 
@@ -102,7 +148,7 @@ export const ComsApp = () => {
           <Button
             variant={chatOpen ? "secondary" : "outline"}
             size="sm"
-            onClick={() => setChatOpen((open) => !open)}
+            onClick={toggleAssistant}
             aria-pressed={chatOpen}
           >
             <SparklesIcon />
@@ -115,6 +161,7 @@ export const ComsApp = () => {
         </div>
       </header>
 
+      <ResetReview />
       {hydrated ? (
         <div className="flex min-h-0 flex-1">
           <div className="hidden w-60 shrink-0 border-r md:block">
@@ -133,8 +180,11 @@ export const ComsApp = () => {
               />
             </div>
           )}
-          <div className="min-w-0 flex-1" inert={coversConversation}>
-            <ConversationView onAskAssistant={askAssistant} />
+          <div className="min-w-0 flex-1 flex flex-col" inert={coversConversation}>
+            <div ref={setSurface} />
+            <div className="min-h-0 flex-1">
+              <ConversationView onAskAssistant={askAssistant} />
+            </div>
           </div>
           {/*
            * The rail and the ChatPanel stay mounted whenever they are closed —
@@ -150,11 +200,20 @@ export const ComsApp = () => {
             )}
           >
             <div className={cn("h-full", !chatOpen && "hidden")} inert={openThreadId !== null}>
-              <ChatPanel ref={chatPanelRef} onClose={() => setChatOpen(false)} />
+              <ChatPanel
+                key={epoch}
+                surface={threadSurface ?? surface}
+                ref={chatPanelRef}
+                onClose={() => setChatOpen(false)}
+              />
             </div>
             {openThreadId !== null && (
               <div className="absolute inset-0 bg-background">
-                <ThreadPane key={openThreadId} />
+                <ThreadPane
+                  onAskAssistant={askAssistant}
+                  mount={setThreadSurface}
+                  key={openThreadId}
+                />
               </div>
             )}
           </div>

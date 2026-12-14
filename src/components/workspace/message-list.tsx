@@ -112,7 +112,16 @@ const ThreadAffordance = ({ message }: { message: Message }) => {
   const openThread = useWorkspaceStore((state) => state.openThread);
   const replies = threadReplies(messages, message.id);
   if (replies.length === 0) {
-    return null;
+    return (
+      <button
+        type="button"
+        className="mt-1 inline-flex items-center gap-1 rounded text-xs text-muted-foreground opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 hover:text-agent"
+        onClick={() => openThread(message.id)}
+      >
+        <MessageSquareIcon className="size-3" />
+        Reply in thread
+      </button>
+    );
   }
 
   const last = replies.at(-1);
@@ -186,10 +195,12 @@ export const MessageList = ({
                      * have no hover, so it stays visible there (and on keyboard
                      * focus) — otherwise reactions are unreachable on mobile.
                      */}
-                    <div className="absolute -top-3 right-2 hidden group-hover/message:block group-focus-within/message:block pointer-coarse:block">
+                    <div className="absolute -top-3 right-2 opacity-0 group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-coarse:opacity-100">
                       <ReactionPicker messageId={message.id} />
                     </div>
-                    <p className="text-sm leading-6 whitespace-pre-wrap">{message.body}</p>
+                    <p className="text-sm leading-6 whitespace-pre-wrap wrap-anywhere">
+                      {message.body}
+                    </p>
                     <ReactionPills message={message} users={users} />
                     {showThreads && <ThreadAffordance message={message} />}
                   </div>

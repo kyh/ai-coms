@@ -20,6 +20,9 @@ import {
 } from "@/lib/workspace";
 import type { Conversation, Message, User, UserStatus } from "@/lib/workspace";
 
+import type { Review, ReviewAction } from "@/lib/workspace-action";
+import { composerKey } from "@/lib/workspace-action";
+
 /**
  * `createChannel` can fail for exactly two reasons, and the caller has to
  * handle both — so it returns a result, not a nullable id.
@@ -29,6 +32,14 @@ export type CreateChannelResult =
   | { ok: false; reason: "invalid-name" | "duplicate" };
 
 interface WorkspaceState {
+  // Pending reviews never persist. A reset invalidates all in-flight turns.
+  epoch: number;
+  resetRequested: boolean;
+  requestReset: (open: boolean) => void;
+  reviews: Review[];
+  propose: (command: ReviewAction) => boolean;
+  resolveReview: (id: string, decision: "discard" | "approve", edited?: string) => boolean;
+
   users: User[];
   conversations: Conversation[];
   /** Flat message log; thread replies carry `parentId` and live here too. */
@@ -102,6 +113,16 @@ const markConversationsRead = (
   );
 };
 
+const validTarget = (state: WorkspaceState, command: ReviewAction) =>
+  state.conversations.some((c) => c.id === command.conversationId) &&
+  (command.parentId === undefined ||
+    state.messages.some(
+      (message) =>
+        message.id === command.parentId &&
+        !message.parentId &&
+        message.conversationId === command.conversationId,
+    ));
+
 const DEFAULT_CONVERSATION_ID = "c-general";
 
 const seedState = () => ({
@@ -114,6 +135,69 @@ const seedState = () => ({
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set, get) => ({
+      epoch: 0,
+      resetRequested: false,
+      requestReset: (resetRequested) => set({ resetRequested }),
+      reviews: [],
+      propose: (command) => {
+        const state = get();
+        if (!validTarget(state, command)) {
+          return false;
+        }
+        const key = composerKey(command.conversationId, command.parentId);
+        const original = state.drafts[key] ?? "";
+        if (command.action === "draft" && !original) {
+          state.setDraft(key, command.body);
+          state.selectConversation(command.conversationId);
+          if (command.parentId) {
+            state.openThread(command.parentId);
+          }
+          return true;
+        }
+        if (command.action === "clear_draft" && !original) {
+          return false;
+        }
+        set({ reviews: [...state.reviews, { id: crypto.randomUUID(), command, original }] });
+        return true;
+      },
+      resolveReview: (id, decision, edited) => {
+        const state = get();
+        const review = state.reviews.find((item) => item.id === id);
+        if (!review) {
+          return false;
+        }
+        const { command, original } = review;
+        const key = composerKey(command.conversationId, command.parentId);
+        const body = command.action === "clear_draft" ? "" : (edited ?? command.body).trim();
+        if (
+          decision === "approve" &&
+          (!validTarget(state, command) ||
+            (command.action !== "clear_draft" && !body) ||
+            (command.action !== "send" && (state.drafts[key] ?? "") !== original))
+        ) {
+          return false;
+        }
+        set({ reviews: state.reviews.filter((item) => item.id !== id) });
+        if (decision === "discard") {
+          return true;
+        }
+        if (command.action === "send") {
+          if (command.parentId) {
+            state.sendThreadReply(command.parentId, body);
+          } else {
+            state.sendMessage(command.conversationId, body);
+          }
+        } else if (command.action === "clear_draft") {
+          state.clearDraft(key);
+        } else {
+          state.setDraft(key, body);
+        }
+        state.selectConversation(command.conversationId);
+        if (command.parentId) {
+          state.openThread(command.parentId);
+        }
+        return true;
+      },
       clearDraft: (conversationId) =>
         set((state) => {
           const { [conversationId]: _cleared, ...drafts } = state.drafts;
@@ -172,6 +256,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       resetWorkspace: () =>
         set({
           ...seedState(),
+          epoch: get().epoch + 1,
+          resetRequested: false,
+          reviews: [],
           drafts: {},
           openThreadId: null,
           seeded: true,
@@ -211,7 +298,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return {
             // Your own message can't be unread; keep the badge honest.
             conversations: markConversationsRead(state.conversations, [conversationId]),
-            drafts,
+            drafts: state.drafts[conversationId]?.trim() === trimmed ? drafts : state.drafts,
             messages: [
               ...state.messages,
               {
@@ -233,8 +320,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return;
         }
         const parent = get().messages.find((message) => message.id === parentId);
-        if (parent === undefined) {
+        if (!parent || parent.parentId) {
           return;
+        }
+        const key = composerKey(parent.conversationId, parentId);
+        if (get().drafts[key]?.trim() === trimmed) {
+          get().clearDraft(key);
         }
         set((state) => ({
           conversations: markConversationsRead(state.conversations, [parent.conversationId]),
