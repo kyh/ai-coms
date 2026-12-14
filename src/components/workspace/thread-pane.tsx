@@ -21,8 +21,12 @@ import { MessageList } from "./message-list";
  */
 export const ThreadPane = ({
   mount,
+  assistantOpen,
+  onOpen,
   onAskAssistant,
 }: {
+  assistantOpen: boolean;
+  onOpen: () => void;
   mount: (element: HTMLDivElement | null) => void;
   onAskAssistant: (prompt: string) => void;
 }) => {
@@ -72,7 +76,6 @@ export const ThreadPane = ({
           <XIcon />
         </Button>
       </header>
-      <div ref={mount} />
 
       <ScrollArea className="min-h-0 flex-1">
         <MessageList
@@ -92,7 +95,10 @@ export const ThreadPane = ({
         <MessageList messages={replies} users={users} showThreads={false} showDayDividers={false} />
       </ScrollArea>
 
+      <div ref={mount} />
       <MessageComposer
+        assistantOpen={assistantOpen}
+        onOpen={onOpen}
         onAskAssistant={onAskAssistant}
         value={reply}
         onChange={(value) => setDraft(key, value)}

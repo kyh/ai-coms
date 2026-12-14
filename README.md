@@ -6,7 +6,7 @@ AI-native team chat — a Slack-style workspace you keep up with by talking to i
 
 ## Try it in the workspace
 
-Use **Next steps** in a conversation, **Polish draft** in the composer workflow, or open a thread for **Recap** and **Draft reply**. Review a proposed send before choosing **Send** or **Discard**. A request includes recent messages from the active conversation, any open thread, its draft, and explicitly mentioned conversations. Use `#engineering` or `@Full Name` to include recent history from another conversation. AI requests use the configured model provider. Sending adds messages only to the local demo workspace.
+Choose **Ask AI** in the composer for next steps, use **Polish draft** while writing, or open a thread to summarize it or draft a reply. Review a proposed send before choosing **Send** or **Discard**. A request includes recent messages from the active conversation, any open thread, its draft, and explicitly mentioned conversations. Use `#engineering` or `@Full Name` to include recent history from another conversation. AI requests use the configured model provider. Sending adds messages only to the local demo workspace.
 
 ## Features
 
