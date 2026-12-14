@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { createPortal } from "react-dom";
 import { useTheme } from "next-themes";
 import type { EveMessage, EveMessagePart } from "eve/react";
@@ -21,7 +22,6 @@ import {
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { InlineActions } from "@/components/inline-actions";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
@@ -391,19 +391,15 @@ export interface ChatPanelHandle {
 }
 
 interface ChatPanelProps {
+  open: boolean;
   surface: HTMLDivElement | null;
   ref?: React.Ref<ChatPanelHandle>;
   onClose: () => void;
 }
 
-export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
+export const ChatPanel = ({ surface, ref, onClose, open }: ChatPanelProps) => {
   const { setTheme } = useTheme();
   const epoch = useWorkspaceStore((state) => state.epoch);
-  const [instruction, setInstruction] = React.useState("");
-  const [replyScope, setReplyScope] = React.useState<string | null>(null);
-  const scope = useWorkspaceStore((state) =>
-    composerKey(state.selectedConversationId ?? "", state.openThreadId ?? undefined),
-  );
 
   const thread = useWorkspaceStore((state) => state.openThreadId);
   const [input, setInput] = React.useState("");
@@ -454,7 +450,6 @@ export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
         setShowApiKeyDialog(true);
         return false;
       }
-      setReplyScope(scope);
       try {
         await send(trimmed, { clientContext: buildContext(trimmed) });
         setInput((current) => (current === text ? "" : current));
@@ -463,7 +458,7 @@ export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
         return false;
       }
     },
-    [send, isLoading, needsKey, scope],
+    [send, isLoading, needsKey],
   );
 
   React.useImperativeHandle(ref, () => ({ send: sendPrompt }), [sendPrompt]);
@@ -480,33 +475,11 @@ export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
     }
   };
 
-  return (
-    <aside className="flex h-full w-full flex-col bg-background">
-      {surface &&
-        createPortal(
-          <InlineActions
-            draft={instruction}
-            onDraftChange={setInstruction}
-            onCancel={() => agent.cancel()}
-            label={thread ? "Thread" : "Conversation"}
-            prompts={
-              thread
-                ? [
-                    ["Recap", "Summarize the open thread."],
-                    ["Next steps", "List decisions and open questions in this thread."],
-                  ]
-                : [
-                    ["Next steps", "List decisions, owners and unresolved questions here."],
-                    ["Open questions", "Which questions in this conversation still need answers?"],
-                  ]
-            }
-            placeholder={thread ? "Ask about this thread…" : "Ask about this conversation…"}
-            busy={isLoading}
-            last={scope === replyScope ? agent.messages.at(-1) : undefined}
-            onRun={sendPrompt}
-          />,
-          surface,
-        )}
+  if (!open) {
+    return null;
+  }
+  const panel = (
+    <aside className="mx-3 mb-3 flex max-h-[48dvh] shrink-0 flex-col overflow-hidden rounded-2xl border bg-background shadow-sm">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <SparklesIcon className="size-4 text-muted-foreground" />
         <h2 className="text-sm font-medium">Assistant</h2>
@@ -534,7 +507,7 @@ export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="API key"
+                  aria-label="Set API key"
                   onClick={() => setShowApiKeyDialog(true)}
                 />
               }
@@ -552,13 +525,23 @@ export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-3 p-3">
           {agent.messages.length === 0 ? (
-            <div className="flex flex-col gap-3 pt-6">
-              <p className="px-1 text-sm text-muted-foreground">
-                Keep up with your workspace by talking to it — catch up on channels, summarize
-                threads, draft messages, or clear unreads.
-              </p>
-              <div className="flex flex-col items-start gap-1.5">
-                {EXAMPLE_PROMPTS.map((prompt) => (
+            <div className="flex items-center gap-3">
+              <Image
+                src="/logo-3d.webp"
+                alt=""
+                height={62}
+                width={62}
+                unoptimized
+                className="hidden sm:block"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {(thread
+                  ? [
+                      "Summarize the open thread.",
+                      "List decisions and open questions in this thread.",
+                    ]
+                  : [...EXAMPLE_PROMPTS, "List next steps and owners."]
+                ).map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -603,12 +586,25 @@ export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
                 setShowApiKeyDialog(true);
               }
             }}
-            placeholder="Ask about your workspace…"
+            aria-label="Message the assistant"
+            placeholder="Ask privately about your workspace…"
             rows={2}
             className="min-h-0 resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
             disabled={isLoading}
           />
-          <div className="flex items-center justify-end">
+          <div className="flex items-center gap-1">
+            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+              Message
+            </Button>
+            <Button type="button" variant="secondary" size="sm" aria-pressed>
+              Ask AI
+            </Button>
+            <span className="mr-auto text-xs text-muted-foreground">Private to you</span>
+            {isLoading && (
+              <Button type="button" size="xs" onClick={() => agent.cancel()}>
+                Stop
+              </Button>
+            )}
             <Button
               type="submit"
               size="icon-sm"
@@ -624,4 +620,5 @@ export const ChatPanel = ({ surface, ref, onClose }: ChatPanelProps) => {
       <ApiKeyDialog open={showApiKeyDialog} onOpenChange={setShowApiKeyDialog} />
     </aside>
   );
+  return surface ? createPortal(panel, surface) : panel;
 };

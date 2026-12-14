@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import * as React from "react";
-import { MenuIcon, SparklesIcon } from "lucide-react";
+import { MenuIcon } from "lucide-react";
 
 import { ChatPanel } from "@/components/chat/chat-panel";
 import type { ChatPanelHandle } from "@/components/chat/chat-panel";
@@ -15,7 +16,6 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "cn";
@@ -78,7 +78,6 @@ export const ComsApp = () => {
 
   const [chatOpen, setChatOpen] = React.useState(false);
   const [threadSurface, setThreadSurface] = React.useState<HTMLDivElement | null>(null);
-  const [surface, setSurface] = React.useState<HTMLDivElement | null>(null);
   /** Below md the sidebar is a slide-over; picking a conversation dismisses it. */
   const [navOpen, setNavOpen] = React.useState(false);
   /**
@@ -92,12 +91,6 @@ export const ComsApp = () => {
   }, []);
 
   const toggleAssistant = React.useCallback(() => {
-    const store = useWorkspaceStore.getState();
-    if (store.openThreadId) {
-      store.closeThread();
-      setChatOpen(true);
-      return;
-    }
     setChatOpen((open) => !open);
   }, []);
   React.useEffect(() => {
@@ -115,7 +108,7 @@ export const ComsApp = () => {
    * Below lg the rail covers the conversation; below md the slide-over covers
    * it. Mark whatever is underneath `inert` so it leaves the a11y/focus tree.
    */
-  const showRail = chatOpen || openThreadId !== null;
+  const showRail = openThreadId !== null;
   const railIsOverlay = !useMediaQuery("(min-width: 64rem)");
   const navIsOverlay = !useMediaQuery("(min-width: 48rem)");
   /** The slide-over exists only below md, so `navOpen` alone never opens it. */
@@ -123,6 +116,7 @@ export const ComsApp = () => {
   const coversConversation = navOverlayOpen || (showRail && railIsOverlay);
 
   const askAssistant = (prompt: string) => {
+    setChatOpen(true);
     chatPanelRef.current?.send(prompt);
   };
 
@@ -140,24 +134,11 @@ export const ComsApp = () => {
           <MenuIcon />
         </Button>
         <div className="flex items-center gap-2">
-          <SparklesIcon className="size-4" />
+          <Image src="/favicon/favicon.svg" width={24} height={24} alt="" unoptimized />
           <span className="text-sm font-semibold tracking-tight">AI Coms</span>
         </div>
         <div className="ml-auto flex items-center gap-1">
           <ThemeToggle />
-          <Button
-            variant={chatOpen ? "secondary" : "outline"}
-            size="sm"
-            onClick={toggleAssistant}
-            aria-pressed={chatOpen}
-          >
-            <SparklesIcon />
-            Assistant
-            <KbdGroup className="ml-1 hidden lg:flex">
-              <Kbd>⌘</Kbd>
-              <Kbd>K</Kbd>
-            </KbdGroup>
-          </Button>
         </div>
       </header>
 
@@ -181,35 +162,30 @@ export const ComsApp = () => {
             </div>
           )}
           <div className="min-w-0 flex-1 flex flex-col" inert={coversConversation}>
-            <div ref={setSurface} />
-            <div className="min-h-0 flex-1">
-              <ConversationView onAskAssistant={askAssistant} />
-            </div>
+            <ConversationView
+              onAskAssistant={askAssistant}
+              assistantOpen={chatOpen && !showRail}
+              onOpen={() => setChatOpen(true)}
+            />
+            <ChatPanel
+              key={epoch}
+              surface={threadSurface}
+              open={chatOpen}
+              ref={chatPanelRef}
+              onClose={() => setChatOpen(false)}
+            />
           </div>
-          {/*
-           * The rail and the ChatPanel stay mounted whenever they are closed —
-           * unmounting would tear down the eve session and lose the transcript.
-           * The thread pane overlays the assistant for the same reason. Below
-           * lg the rail is a full-screen overlay, so the Assistant button and
-           * "N replies" never dead-end on small screens.
-           */}
           <div
             className={cn(
               "fixed inset-0 z-40 bg-background lg:relative lg:inset-auto lg:z-auto lg:w-[360px] lg:shrink-0 lg:border-l",
               !showRail && "hidden",
             )}
           >
-            <div className={cn("h-full", !chatOpen && "hidden")} inert={openThreadId !== null}>
-              <ChatPanel
-                key={epoch}
-                surface={threadSurface ?? surface}
-                ref={chatPanelRef}
-                onClose={() => setChatOpen(false)}
-              />
-            </div>
             {openThreadId !== null && (
               <div className="absolute inset-0 bg-background">
                 <ThreadPane
+                  assistantOpen={chatOpen}
+                  onOpen={() => setChatOpen(true)}
                   onAskAssistant={askAssistant}
                   mount={setThreadSurface}
                   key={openThreadId}

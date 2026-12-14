@@ -19,11 +19,17 @@ import { MessageList } from "./message-list";
 import { PresenceDot } from "./presence-dot";
 
 interface ConversationViewProps {
+  assistantOpen: boolean;
+  onOpen: () => void;
   /** Sends a canned prompt to the assistant panel. */
   onAskAssistant: (prompt: string) => void;
 }
 
-export const ConversationView = ({ onAskAssistant }: ConversationViewProps) => {
+export const ConversationView = ({
+  onAskAssistant,
+  assistantOpen,
+  onOpen,
+}: ConversationViewProps) => {
   const openThreadId = useWorkspaceStore((state) => state.openThreadId);
   const users = useWorkspaceStore((state) => state.users);
   const conversations = useWorkspaceStore((state) => state.conversations);
@@ -48,7 +54,7 @@ export const ConversationView = ({ onAskAssistant }: ConversationViewProps) => {
 
   if (!conversation) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div className="flex min-h-0 flex-1 items-center justify-center">
         <Empty className="border-0">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -76,7 +82,7 @@ export const ConversationView = ({ onAskAssistant }: ConversationViewProps) => {
   const draft = drafts[conversation.id] ?? "";
 
   return (
-    <div className="flex h-full min-w-0 flex-col">
+    <div className="flex min-h-0 flex-1 min-w-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
         <div className="flex min-w-0 items-baseline gap-2">
           <h1 className="flex shrink-0 items-center gap-1 text-sm font-semibold">
@@ -111,6 +117,8 @@ export const ConversationView = ({ onAskAssistant }: ConversationViewProps) => {
       </ScrollArea>
 
       <MessageComposer
+        assistantOpen={assistantOpen}
+        onOpen={onOpen}
         value={draft}
         onChange={(value) => setDraft(conversation.id, value)}
         onSend={() => sendMessage(conversation.id, draft)}
